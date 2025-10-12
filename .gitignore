@@ -12,3 +12,4 @@ __pycache__/
 
 # Other common files to ignore
 .DS_Store
+github-actions-key.json

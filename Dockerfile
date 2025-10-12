@@ -1,15 +1,15 @@
-FROM python:3.11-slim
+# Dockerfile
+FROM python:3.10-slim
 
 WORKDIR /app
 
-# Install Streamlit and requests
-RUN pip install streamlit==1.42.2 requests==2.32.3
+# Only copy requirements first so this layer is cached unless deps change
+COPY requirements.txt .
 
-# Copy Streamlit app
-COPY streamlit_app.py .
+# Install dependencies (cached if requirements.txt hasn't changed)
+RUN pip install -r requirements.txt
 
-# Expose port 8080 (Cloud Run requirement)
-EXPOSE 8080
+# Now copy the rest of your source code
+COPY . .
 
-# Run Streamlit on port 8080
-CMD ["streamlit", "run", "streamlit_app.py", "--server.port=8080", "--server.address=0.0.0.0"]
+CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8080"]

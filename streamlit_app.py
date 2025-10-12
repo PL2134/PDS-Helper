@@ -8,24 +8,29 @@ API_URL = os.getenv("API_URL", "http://localhost:8080")
 if 'chat_history' not in st.session_state:
     st.session_state.chat_history = []
 
-st.title("🤖 RAG Chatbot for IAG PDS")
-
-# Add clear button at top
-col1, col2 = st.columns([6, 1])
+# Create header with title and button
+col1, col2 = st.columns([5, 1])
+with col1:
+    st.title("🤖 RAG Chatbot for IAG PDS")
 with col2:
+    st.write("")  # Add spacing to align with title
     if st.button("🗑️ Clear"):
         st.session_state.chat_history = []
         st.rerun()
 
-# Display chat history
-for message in st.session_state.chat_history:
-    with st.chat_message(message["role"]):
-        st.write(message["content"])
+# Chat container with scrolling
+chat_container = st.container(height=550)
 
-# If this is a new conversation, show a welcome message
-if not st.session_state.chat_history:
-    with st.chat_message("assistant"):
-        st.write("How can I help you? Ask me anything about the IAG Product Disclosure Statement.")
+with chat_container:
+    # Display chat history
+    for message in st.session_state.chat_history:
+        with st.chat_message(message["role"]):
+            st.write(message["content"])
+    
+    # If this is a new conversation, show a welcome message
+    if not st.session_state.chat_history:
+        with st.chat_message("assistant"):
+            st.write("How can I help you? Ask me anything about the IAG Product Disclosure Statement.")
 
 # Get user input
 user_query = st.chat_input("Ask a question about the IAG Product Disclosure Statement:")
@@ -34,32 +39,37 @@ if user_query:
     # Add user message to chat history
     st.session_state.chat_history.append({"role": "user", "content": user_query})
     
-    # Display user message
-    with st.chat_message("user"):
-        st.write(user_query)
+    # Display user message immediately
+    with chat_container:
+        with st.chat_message("user"):
+            st.write(user_query)
     
-    # Generate response
-    with st.chat_message("assistant"):
-        with st.spinner("🔍 Searching document and generating answer..."):
-            try:
-                response = requests.post(
-                    f"{API_URL}/ask",
-                    json={"question": user_query},
-                    timeout=30
-                )
-                
-                if response.status_code == 200:
-                    assistant_response = response.json()["answer"]
-                    st.write(assistant_response)
+    # Show spinner while generating response
+    with chat_container:
+        with st.chat_message("assistant"):
+            with st.spinner("🔍 Searching document and generating answer..."):
+                try:
+                    response = requests.post(
+                        f"{API_URL}/ask",
+                        json={"question": user_query},
+                        timeout=90
+                    )
                     
-                    # Add assistant response to chat history
-                    st.session_state.chat_history.append({"role": "assistant", "content": assistant_response})
-                else:
-                    error_message = f"Error: {response.status_code} - {response.text}"
+                    if response.status_code == 200:
+                        assistant_response = response.json()["answer"]
+                        st.write(assistant_response)
+                        
+                        # Add assistant response to chat history
+                        st.session_state.chat_history.append({"role": "assistant", "content": assistant_response})
+                    else:
+                        error_message = f"Error: {response.status_code} - {response.text}"
+                        st.error(error_message)
+                        st.session_state.chat_history.append({"role": "assistant", "content": error_message})
+                        
+                except Exception as e:
+                    error_message = f"Connection error: {str(e)}"
                     st.error(error_message)
                     st.session_state.chat_history.append({"role": "assistant", "content": error_message})
-                    
-            except Exception as e:
-                error_message = f"Connection error: {str(e)}"
-                st.error(error_message)
-                st.session_state.chat_history.append({"role": "assistant", "content": error_message})
+    
+    # Rerun to persist the conversation
+    st.rerun()
