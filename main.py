@@ -1,4 +1,4 @@
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Header, Depends
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
@@ -11,10 +11,18 @@ from langchain_community.document_loaders import PyPDFLoader
 from langchain.text_splitter import RecursiveCharacterTextSplitter
 import os
 from dotenv import load_dotenv
+from typing import Optional
 
 
 # Load environment variables
 load_dotenv()
+
+# API Key for authentication - REQUIRED
+API_KEY = os.getenv("API_KEY")
+if not API_KEY:
+    print("❌ ERROR: API_KEY environment variable is not set!")
+    print("Please set API_KEY in your .env file or environment variables")
+    sys.exit(1)
 
 # Initialize FastAPI app
 app = FastAPI(
@@ -48,6 +56,21 @@ class QueryResponse(BaseModel):
 class HealthResponse(BaseModel):
     status: str
     message: str
+
+# API Key dependency
+async def verify_api_key(x_api_key: Optional[str] = Header(None)):
+    """Verify API key from request header"""
+    if not x_api_key:
+        raise HTTPException(
+            status_code=401,
+            detail="Missing API key. Include X-API-Key header."
+        )
+    if x_api_key != API_KEY:
+        raise HTTPException(
+            status_code=401,
+            detail="Invalid API key"
+        )
+    return x_api_key
 
 # Serve the favicon so the browser doesn't return a 404 when requesting /favicon.ico
 @app.get("/favicon.ico")
@@ -149,7 +172,7 @@ async def root():
 
 @app.get("/health", response_model=HealthResponse)
 async def health_check():
-    """Health check endpoint"""
+    """Health check endpoint - no auth required"""
     if rag_chain is None:
         raise HTTPException(status_code=503, detail="RAG system not initialized")
     
@@ -158,10 +181,12 @@ async def health_check():
         "message": "RAG system is operational"
     }
 
-@app.post("/ask", response_model=QueryResponse)
+@app.post("/ask", response_model=QueryResponse, dependencies=[Depends(verify_api_key)])
 async def ask_question(query: QueryRequest):
     """
     Ask a question about the IAG PDS document
+    
+    Requires API key in X-API-Key header
     
     - **question**: The question to ask about the document
     """
@@ -204,7 +229,8 @@ async def get_info():
         "model": "gemini-2.5-flash",
         "embeddings": "text-embedding-004",
         "vector_store": "FAISS",
-        "platform": "Google Cloud Vertex AI"
+        "platform": "Google Cloud Vertex AI",
+        "authentication": "API Key required for /ask endpoint"
     }
 
 # For local development

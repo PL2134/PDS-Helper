@@ -1,8 +1,14 @@
 import streamlit as st
 import requests
 import os
+from dotenv import load_dotenv
 
-API_URL = os.getenv("API_URL", "http://localhost:8080")
+# Load .env file (only works locally, not on Cloud Run)
+load_dotenv()
+
+# Read from environment (works EVERYWHERE)
+API_URL = os.getenv("API_URL")
+API_KEY = os.getenv("API_KEY")
 
 # Initialize session state to store chat history
 if 'chat_history' not in st.session_state:
@@ -52,6 +58,7 @@ if user_query:
                     response = requests.post(
                         f"{API_URL}/ask",
                         json={"question": user_query},
+                        headers={"X-API-Key": API_KEY},  # Add API key header
                         timeout=90
                     )
                     
@@ -61,6 +68,10 @@ if user_query:
                         
                         # Add assistant response to chat history
                         st.session_state.chat_history.append({"role": "assistant", "content": assistant_response})
+                    elif response.status_code == 401:
+                        error_message = "Authentication failed. Invalid API key."
+                        st.error(error_message)
+                        st.session_state.chat_history.append({"role": "assistant", "content": error_message})
                     else:
                         error_message = f"Error: {response.status_code} - {response.text}"
                         st.error(error_message)
