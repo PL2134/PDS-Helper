@@ -1,14 +1,21 @@
-# Minimal deps for Docker + FastAPI backend deployment to Cloud Run
 fastapi
 uvicorn[standard]
-langchain
-langchain-google-vertexai
-langchain-community
-google-cloud-aiplatform
 pydantic
-faiss-cpu
-pdfplumber
-chromadb
 python-dotenv
-requests
+
+# Langchain
+langchain
+langchain-core
+langchain-community
+
+# Google Cloud / Vertex AI
+langchain-google-vertexai
+google-cloud-aiplatform
+google-cloud-storage
+
+# Vector store
+faiss-cpu
+
+# PDF processing
 pypdf
+pdfplumber

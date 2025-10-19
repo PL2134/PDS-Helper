@@ -1,0 +1,16 @@
+# Minimal deps for Docker + FastAPI backend deployment to Cloud Run
+fastapi
+uvicorn[standard]
+langchain
+langchain-google-vertexai
+langchain-community
+google-cloud-aiplatform
+google-cloud-storage
+pydantic
+faiss-cpu
+pdfplumber
+chromadb
+python-dotenv
+requests
+pypdf
+streamlit

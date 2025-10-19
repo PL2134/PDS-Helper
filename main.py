@@ -9,7 +9,9 @@ from langchain.chains.combine_documents import create_stuff_documents_chain
 from langchain_core.prompts import ChatPromptTemplate
 from langchain_community.document_loaders import PyPDFLoader
 from langchain.text_splitter import RecursiveCharacterTextSplitter
+from google.cloud import storage
 import os
+import tempfile
 from dotenv import load_dotenv
 
 
@@ -18,9 +20,9 @@ load_dotenv()
 
 # Initialize FastAPI app
 app = FastAPI(
-    title="RAG PDS Helper API",
-    description="RAG chatbot for IAG Product Disclosure Statements",
-    version="2.0.0"
+    title="RAG PDS Helper API (GCS Storage)",
+    description="RAG chatbot for IAG Product Disclosure Statements with Cloud Storage",
+    version="3.0.0"
 )
 
 # Add CORS middleware
@@ -61,7 +63,7 @@ async def initialize_rag():
     global retriever, llm, rag_chain
     
     try:
-        print("🚀 Initializing RAG components...")
+        print("🚀 Initializing RAG components with GCS storage...")
         
         # Initialize Vertex AI embeddings (enterprise-grade)
         embeddings = VertexAIEmbeddings(
@@ -71,30 +73,98 @@ async def initialize_rag():
         )
         print("✅ Vertex AI Embeddings initialized")
         
-        # Check if FAISS index exists, if not create it
-        if os.path.exists("faiss_index"):
-            print("📂 Loading existing FAISS index...")
+        # GCS configuration
+        bucket_name = os.getenv("GCS_BUCKET", "rag-pds-helper-faiss-indices")
+        index_path = os.getenv("FAISS_INDEX_PATH", "iag_pds")
+        pdf_path = os.getenv("PDF_PATH", "iag_pds.pdf")
+        
+        storage_client = storage.Client()
+        bucket = storage_client.bucket(bucket_name)
+        
+        # Create temp directory
+        temp_dir = tempfile.mkdtemp()
+        local_index_path = os.path.join(temp_dir, "faiss_index")
+        os.makedirs(local_index_path, exist_ok=True)
+        
+        # Check if FAISS index exists in GCS
+        print(f"🔍 Checking for FAISS index in gs://{bucket_name}/{index_path}")
+        index_exists = False
+        blobs = list(bucket.list_blobs(prefix=index_path))
+        
+        # Look for .faiss or .pkl files
+        for blob in blobs:
+            if blob.name.endswith('.faiss') or blob.name.endswith('.pkl'):
+                index_exists = True
+                break
+        
+        if index_exists:
+            # Download existing index from GCS
+            print(f"📦 Downloading FAISS index from gs://{bucket_name}/{index_path}")
+            for blob in blobs:
+                filename = os.path.basename(blob.name)
+                if filename:  # Skip directory entries
+                    local_file = os.path.join(local_index_path, filename)
+                    blob.download_to_filename(local_file)
+                    print(f"  ✓ Downloaded {filename}")
+            
+            # Load the index
             vectorstore = FAISS.load_local(
-                "faiss_index", 
-                embeddings, 
+                local_index_path,
+                embeddings,
                 allow_dangerous_deserialization=True
             )
+            print("✅ FAISS index loaded from GCS")
+        
         else:
-            print("📄 Creating FAISS index from PDF...")
+            # Index doesn't exist - create it!
+            print(f"📄 No FAISS index found in GCS. Creating new index from {pdf_path}...")
+            
+            # Check if PDF exists in GCS
+            pdf_blob = bucket.blob(pdf_path)
+            
+            if not pdf_blob.exists():
+                raise FileNotFoundError(
+                    f"❌ PDF not found: gs://{bucket_name}/{pdf_path}\n"
+                    f"Please upload PDF to GCS first:\n"
+                    f"gsutil cp your-file.pdf gs://{bucket_name}/{pdf_path}"
+                )
+            
+            # Download PDF from GCS
+            local_pdf_path = os.path.join(temp_dir, "document.pdf")
+            pdf_blob.download_to_filename(local_pdf_path)
+            print(f"✅ Downloaded PDF from GCS")
+            
             # Load and process PDF
-            loader = PyPDFLoader("iag_pds.pdf")
+            loader = PyPDFLoader(local_pdf_path)
             documents = loader.load()
+            print(f"✅ Loaded {len(documents)} pages from PDF")
             
             # Split documents
-            text_splitter = RecursiveCharacterTextSplitter(chunk_size=1000)
+            text_splitter = RecursiveCharacterTextSplitter(
+                chunk_size=1000,
+                chunk_overlap=200
+            )
             docs = text_splitter.split_documents(documents)
+            print(f"✅ Split into {len(docs)} chunks")
             
             # Create vectorstore
+            print("🔧 Creating FAISS index (this may take 2-5 minutes)...")
             vectorstore = FAISS.from_documents(documents=docs, embedding=embeddings)
             
-            # Save for future use
-            vectorstore.save_local("faiss_index")
-            print("💾 FAISS index created and saved")
+            # Save locally first
+            vectorstore.save_local(local_index_path)
+            print("✅ FAISS index created locally")
+            
+            # Upload to GCS
+            print(f"📤 Uploading FAISS index to gs://{bucket_name}/{index_path}/")
+            for filename in os.listdir(local_index_path):
+                local_file = os.path.join(local_index_path, filename)
+                if os.path.isfile(local_file):
+                    blob = bucket.blob(f"{index_path}/{filename}")
+                    blob.upload_from_filename(local_file)
+                    print(f"  ✓ Uploaded {filename}")
+            
+            print("✅ FAISS index uploaded to GCS")
         
         # Create retriever
         retriever = vectorstore.as_retriever(
@@ -137,6 +207,8 @@ async def initialize_rag():
         
     except Exception as e:
         print(f"❌ Error initializing RAG: {e}")
+        import traceback
+        traceback.print_exc()
         raise
 
 @app.get("/", response_model=HealthResponse)
@@ -144,7 +216,7 @@ async def root():
     """Root endpoint"""
     return {
         "status": "healthy",
-        "message": "RAG PDS Helper API is running. Visit /docs for API documentation."
+        "message": "RAG PDS Helper API (GCS Storage) is running. Visit /docs for API documentation."
     }
 
 @app.get("/health", response_model=HealthResponse)
@@ -197,14 +269,15 @@ async def ask_question(query: QueryRequest):
 async def get_info():
     """Get information about the API"""
     return {
-        "name": "RAG PDS Helper",
-        "version": "2.0.0",
-        "description": "RAG chatbot for IAG Product Disclosure Statements",
+        "name": "RAG PDS Helper (GCS Storage)",
+        "version": "3.0.0",
+        "description": "RAG chatbot for IAG Product Disclosure Statements with Cloud Storage",
         "document": "IAG PDS",
         "model": "gemini-2.5-flash",
         "embeddings": "text-embedding-004",
-        "vector_store": "FAISS",
-        "platform": "Google Cloud Vertex AI"
+        "vector_store": "FAISS (from GCS)",
+        "platform": "Google Cloud Vertex AI",
+        "storage": "Google Cloud Storage"
     }
 
 # For local development

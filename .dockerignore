@@ -1,6 +1,26 @@
+# Large files - MUST exclude
+faiss_index/
+*.faiss
+*.pkl
+*.pdf
+
+# Python cache
 __pycache__/
 *.pyc
 *.pyo
 *.pyd
+.Python
+
+# Environment (IMPORTANT - never include secrets!)
 .env
-.git
+.env.*
+
+# Git (no need for git history in image)
+.git/
+.gitignore
+
+# IDE files (no need for editor configs)
+.vscode/
+.idea/
+*.swp
+*.swo
